@@ -1,9 +1,16 @@
 import type { NextConfig } from "next";
 
+const noindex = [{ key: "X-Robots-Tag", value: "noindex, nofollow" }];
+
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  poweredByHeader: false,
+  serverExternalPackages: ["razorpay"],
+  outputFileTracingIncludes: {
+    "/api/download": ["./private-files/**/*.pdf"],
+    "/thank-you": ["./private-files/**/*.pdf"],
+  },
   turbopack: {
     rules: {
       "*.css": {
@@ -11,6 +18,13 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  async headers() {
+    return [
+      { source: "/thank-you", headers: noindex },
+      { source: "/get-my-downloads", headers: noindex },
+      { source: "/api/:path*", headers: noindex },
+    ];
   },
 };
 

@@ -1,36 +1,138 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Bina Chillaye Parenting
 
-## Getting Started
+Website for [@binachillayeparenting](https://instagram.com/binachillayeparenting). Next.js (App Router) + TypeScript + Tailwind. No database, no login. Product facts live in one file, and payments run through Razorpay Checkout on the site itself.
 
-First, run the development server:
+## Run it locally
+
+You need Node.js 20 or newer.
 
 ```bash
+npm install
+cp .env.example .env.local   # on Windows: copy .env.example .env.local
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open http://localhost:3000. To check a production build: `npm run build` then `npm run start`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Environment variables
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Set these in `.env.local` for local work, and in Vercel (Project → Settings → Environment Variables) for the live site.
 
-## Learn More
+| Variable | Secret? | What it does |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SITE_URL` | No | Your live URL, no trailing slash. Used for canonical links, the sitemap, share images and emailed download links. |
+| `NEXT_PUBLIC_SUPPORT_EMAIL` | No | Shown across the site and used for every mailto link. |
+| `NEXT_PUBLIC_META_PIXEL_ID` | No | Numbers only. Leave empty and no pixel or consent bar is loaded. |
+| `NEXT_PUBLIC_WHATSAPP_NUMBER` | No | Country code + number, e.g. `919876543210`. Leave empty to hide WhatsApp. |
+| `NEXT_PUBLIC_RAZORPAY_KEY_ID` | No | Razorpay Key ID (`rzp_test_...` or `rzp_live_...`). Safe in the browser. |
+| `RAZORPAY_KEY_SECRET` | **Yes** | Razorpay Key Secret. Server only. |
+| `RAZORPAY_WEBHOOK_SECRET` | **Yes** | The secret you choose when creating the webhook. |
+| `DOWNLOAD_TOKEN_SECRET` | **Yes** | Signs download links. At least 32 random characters. |
+| `RESEND_API_KEY` | **Yes** | Optional. Sends the download link by email. |
+| `EMAIL_FROM` | No | Optional. Sender, e.g. `Bina Chillaye Parenting <hello@yourdomain.com>`. |
 
-To learn more about Next.js, take a look at the following resources:
+Generate a `DOWNLOAD_TOKEN_SECRET`:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+`.env.local` is git-ignored. Never commit a secret, and never give a secret a `NEXT_PUBLIC_` prefix, because that would ship it to every visitor's browser.
 
-## Deploy on Vercel
+## Edit products
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Everything about a product lives in `src/data/products.ts`: name, tagline, price, what's included, downloads and FAQs. Change a price once and it updates on every page, in the checkout dialog and in the amount Razorpay charges. The server reads prices from this file, never from the browser.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `price`: rupees as a number. `null` for coming-soon products.
+- `status`: `"live"` can be bought. `"coming-soon"` shows a Notify me form.
+- `orderBump`: the product id offered as an unchecked checkbox in this product's checkout (the Printable Pack on the main guide). The checkbox text comes from the add-on's `bumpLabel`.
+- `downloads`: each file has a stable `id` (used in links, never change it after launch) and a `file` name inside `private-files/`.
+
+Other page copy is in `src/data/content.ts`.
+
+## How a purchase works
+
+1. A buy button opens the checkout dialog (email and 10-digit mobile are required; the Printable Pack bump is unchecked by default). Opening it fires the Pixel `InitiateCheckout` event.
+2. The browser sends only product ids, email and phone to `POST /api/create-order`. The server looks up prices in `products.ts`, adds them up, and creates the Razorpay order. The browser never sends an amount.
+3. Razorpay Checkout opens. Closing it without paying shows "No payment was taken". A failed payment lets the buyer retry.
+4. On success the browser calls `POST /api/verify-payment`. The server checks Razorpay's signature (HMAC-SHA256, timing-safe), reads the products from the order, and returns a signed, 7-day link to `/thank-you`.
+5. `/thank-you` verifies the link on the server and shows download buttons only for what was paid for. The Pixel `Purchase` event fires once per order per browser session.
+6. `GET /api/download` checks the link again and streams the PDF from `private-files/` as an attachment. Wrong or expired links never serve a file.
+7. Razorpay also calls `POST /api/razorpay-webhook` (`payment.captured`, `order.paid`). If Resend is configured, the buyer gets an email with their link, even if they closed the tab.
+8. `/get-my-downloads` lets a buyer enter the email they paid with. If a captured payment exists in the last 90 days, a fresh link is emailed. The page never reveals whether the email was found, and it never shows the link on screen. This needs Resend.
+
+## Set up Razorpay (test mode first)
+
+1. Sign up at [razorpay.com](https://razorpay.com) and open the Dashboard. Use the **Test Mode** toggle at the top.
+2. **Account & Settings → API Keys → Generate Test Key.** Copy the Key ID into `NEXT_PUBLIC_RAZORPAY_KEY_ID` and the Key Secret into `RAZORPAY_KEY_SECRET` in `.env.local`. The secret is shown once, so save it.
+3. Set `DOWNLOAD_TOKEN_SECRET` (see above).
+4. Put your PDFs in `private-files/` (next section), then run `npm run dev`.
+5. Open a product, click Buy, and pay with a Razorpay test method:
+   - **Card:** `4111 1111 1111 1111`, any future expiry, any CVV, any name. Enter any OTP if asked.
+   - **UPI:** use `success@razorpay` to succeed or `failure@razorpay` to test a failure.
+6. You should land on `/thank-you` with the right download buttons, and the PDFs should download.
+
+### Webhook
+
+The webhook is what emails the download link and covers buyers who close the tab before the redirect.
+
+1. Dashboard → **Account & Settings → Webhooks → Add New Webhook.**
+2. **URL:** `https://YOUR-DOMAIN/api/razorpay-webhook`. For local testing, expose your machine with a tunnel such as `ngrok http 3000` and use that HTTPS URL.
+3. **Secret:** type any long random string. Put the same string in `RAZORPAY_WEBHOOK_SECRET`.
+4. **Events:** tick `payment.captured` and `order.paid`. Save.
+
+The webhook rejects any request whose `X-Razorpay-Signature` doesn't match, and handling the same order twice is safe.
+
+### Email (optional)
+
+Sign up at [resend.com](https://resend.com), verify your sending domain, and create an API key. Set `RESEND_API_KEY` and `EMAIL_FROM`. Without them the site works, but no emails go out (the webhook logs that it skipped) and `/get-my-downloads` can't send links.
+
+### Switch to live
+
+1. Complete Razorpay's KYC and activate your account.
+2. Turn off Test Mode, then **Generate Live Key** under API Keys.
+3. In Vercel, replace `NEXT_PUBLIC_RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` with the live values.
+4. Test and live webhooks are separate: add the webhook again in live mode, with the same URL, events and a secret that matches `RAZORPAY_WEBHOOK_SECRET`.
+5. Redeploy, then make one real ₹99 purchase and refund it from the Dashboard to confirm everything works.
+
+## Add PDFs and images
+
+**PDFs** go in `private-files/` (a folder outside `public/`, so there is no direct URL). Use exactly these names, or change them in `products.ts`:
+
+- `homework-bina-ladai-hinglish.pdf`
+- `homework-without-fights-english.pdf`
+- `homework-printable-pack.pdf`
+
+Until a file exists, the thank-you page shows a "TODO: add private-files/…" box in place of that button. On Vercel the PDFs are deployed with the app, so commit them to a **private** GitHub repo. If your repo is public, anyone could read them, so keep it private.
+
+**Images** go in `public/images/`:
+
+| File | Size | Used for |
+| --- | --- | --- |
+| `cover-main.png` | about 1000 × 1414 (A5 portrait) | Main guide cover |
+| `cover-printables.png` | about 1000 × 1414 | Printable pack cover |
+| `cover-full.png` | about 1000 × 1414 (optional) | Full Edition cover |
+| `og.png` | exactly 1200 × 630 | Link preview. If missing, a generated preview is used. |
+
+## Set the Meta Pixel
+
+Set `NEXT_PUBLIC_META_PIXEL_ID` in `.env.local` and Vercel, then redeploy. The pixel only loads after the visitor taps "Theek hai". Events (all through `src/lib/pixel.ts`): `PageView`, `ViewContent` on product pages, `InitiateCheckout` when the checkout dialog opens, and `Purchase` once per order on `/thank-you` (with the amount Razorpay charged, in INR).
+
+## Deploy to Vercel
+
+1. Push this folder to a **private** GitHub repo (it contains your PDFs).
+2. In Vercel, **Add New → Project**, import the repo. The defaults are correct.
+3. Add every environment variable from the table above. Set `NEXT_PUBLIC_SITE_URL` to your real domain.
+4. Deploy, then add your custom domain under Project → Settings → Domains.
+5. Create the Razorpay webhook with your final domain.
+
+## Where things are
+
+- `src/data/products.ts`: products, prices, downloads
+- `src/data/content.ts`: home page copy
+- `src/lib/site.ts`: brand name, contact details, refund days
+- `src/app/api/`: `create-order`, `verify-payment`, `download`, `razorpay-webhook`, `get-my-downloads`
+- `src/lib/server/`: server-only code (Razorpay client, signing, email, rate limit)
+- `src/components/CheckoutDialog.tsx`: the on-site checkout
+- `src/app/thank-you/`, `src/app/get-my-downloads/`: buyer pages
+- `private-files/`: the PDFs (never publicly served)
