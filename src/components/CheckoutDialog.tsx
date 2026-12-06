@@ -5,7 +5,8 @@ import { Loader2, Lock, X } from "lucide-react";
 import { bundleSavings, formatPrice, getProduct, getProductById } from "@/data/products";
 import { normalizeEmail, normalizePhone } from "@/lib/checkout";
 import { registerCheckout } from "@/lib/checkout-store";
-import { track, trackPurchase } from "@/lib/pixel";
+import { getConsent } from "@/lib/consent";
+import { track } from "@/lib/pixel";
 import { site } from "@/lib/site";
 import { buttonStyles } from "./Button";
 
@@ -48,10 +49,20 @@ function showDialog(dialog: HTMLDialogElement | null) {
 type View = "form" | "verifying" | "verify-failed";
 type Notice = { tone: "info" | "error"; text: string } | null;
 type Choice = "solo" | "bundle";
-type VerifyReply = { redirect?: string; amount?: number; productIds?: string[] };
 
-/** Gives the Pixel a moment to send before the page navigates away. Only waits when a pixel is actually running. */
-const letPixelSend = () => (window.fbq ? new Promise<void>((resolve) => setTimeout(resolve, 300)) : Promise.resolve());
+function cookie(name: string) {
+  const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : undefined;
+}
+
+/**
+ * What the server may use to send this order to Meta's Conversions API. Only ever sent if the visitor agreed to
+ * the Meta Pixel; otherwise the server is told "no" and sends nothing about the buyer to Meta.
+ */
+function adTracking() {
+  if (getConsent() !== "granted") return { adConsent: false };
+  return { adConsent: true, fbp: cookie("_fbp"), fbc: cookie("_fbc") };
+}
 
 const NETWORK_ERROR = "Internet connection check karke dobara try kijiye.";
 
@@ -159,18 +170,9 @@ export function CheckoutDialog() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(response),
       });
-      const data = (await res.json().catch(() => null)) as VerifyReply | null;
+      const data = (await res.json().catch(() => null)) as { redirect?: string } | null;
       if (res.ok && data?.redirect?.startsWith("/thank-you?")) {
-        // Payment is now confirmed by the server. This is the only place a Purchase is sent, with the amount
-        // Razorpay actually charged. trackPurchase ignores a repeat for the same order.
-        if (typeof data.amount === "number" && Array.isArray(data.productIds)) {
-          const sent = trackPurchase({
-            orderId: response.razorpay_order_id,
-            value: data.amount,
-            contentIds: data.productIds,
-          });
-          if (sent) await letPixelSend();
-        }
+        // No pixel event here on purpose: the Purchase is sent from /thank-you, once the page has loaded.
         window.location.assign(data.redirect);
         return;
       }
@@ -198,7 +200,7 @@ export function CheckoutDialog() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // Only the SKU is sent. The server looks up the price itself, so the amount can't be changed in the browser.
-        body: JSON.stringify({ productIds: [selected.id], email: cleanEmail, phone: cleanPhone }),
+        body: JSON.stringify({ productIds: [selected.id], email: cleanEmail, phone: cleanPhone, ...adTracking() }),
       });
       const order = (await res.json().catch(() => null)) as
         | { orderId: string; amount: number; currency: string; keyId: string; error?: string }

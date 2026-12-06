@@ -29,13 +29,28 @@ export async function POST(request: Request) {
   const amount = products.reduce((sum, p) => sum + Math.round(p.price! * 100), 0);
   const productIds = products.map((p) => p.id);
 
+  // Only a buyer who agreed to the Meta Pixel can later be reported to Meta's Conversions API. If they didn't,
+  // the order records "0" and nothing about them is ever sent to Meta. The ids are cleaned before they are stored.
+  const adConsent = body.adConsent === true;
+  const tracking: Record<string, string> = { adConsent: adConsent ? "1" : "0" };
+  if (adConsent) {
+    const fbp = typeof body.fbp === "string" && /^fb\.\d\.\d{10,13}\.\d{4,20}$/.test(body.fbp) ? body.fbp : undefined;
+    const fbc = typeof body.fbc === "string" && /^fb\.\d\.\d{10,13}\.[\w-]{1,200}$/.test(body.fbc) ? body.fbc : undefined;
+    const ip = clientIp(request);
+    const ua = request.headers.get("user-agent")?.slice(0, 250);
+    if (fbp) tracking.fbp = fbp;
+    if (fbc) tracking.fbc = fbc;
+    if (ip !== "unknown") tracking.ip = ip;
+    if (ua) tracking.ua = ua;
+  }
+
   try {
     const keyId = razorpayKeyId();
     const order = await razorpay().orders.create({
       amount,
       currency: "INR",
       receipt: `bcp_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`,
-      notes: { productIds: productIds.join(","), email, phone },
+      notes: { productIds: productIds.join(","), email, phone, ...tracking },
     });
     return Response.json(
       { orderId: order.id, amount: Number(order.amount), currency: "INR", keyId },

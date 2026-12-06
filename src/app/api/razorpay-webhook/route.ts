@@ -1,11 +1,21 @@
+import { after } from "next/server";
 import { getProductById, type Product } from "@/data/products";
-import { normalizeEmail } from "@/lib/checkout";
+import { normalizeEmail, normalizePhone } from "@/lib/checkout";
 import { emailConfigured, sendDownloadEmail } from "@/lib/server/email";
+import { capiConfigured, sendPurchaseToMeta } from "@/lib/server/meta-capi";
 import { ConfigError, isValidWebhookSignature, logRazorpayError, productIdsFromNotes, razorpay } from "@/lib/server/razorpay";
 import { createDownloadToken } from "@/lib/server/token";
 import { site } from "@/lib/site";
 
-type Entity = { id?: string; order_id?: string; email?: string; notes?: unknown };
+type Entity = {
+  id?: string;
+  order_id?: string;
+  email?: string;
+  contact?: string;
+  amount?: number;
+  created_at?: number;
+  notes?: unknown;
+};
 type WebhookEvent = {
   event?: string;
   payload?: { payment?: { entity?: Entity }; order?: { entity?: Entity } };
@@ -13,8 +23,47 @@ type WebhookEvent = {
 
 /** Orders already emailed by this instance. Resend's idempotency key covers retries across instances. */
 const handled = new Set<string>();
+/** Orders already decided for Meta by this instance. Meta also de-duplicates on event_id (the order id). */
+const metaDone = new Set<string>();
 
 const ok = () => Response.json({ ok: true });
+
+const text = (value: unknown) => (typeof value === "string" && value.length > 0 ? value : undefined);
+
+/**
+ * Sends the Purchase to Meta's Conversions API for a captured payment, but only if the buyer agreed to the Meta
+ * Pixel at checkout (the order notes carry that choice). Same event_name and event_id (the order id) as the
+ * browser pixel, so Meta counts the sale once. Runs after the webhook has already answered, and never throws.
+ */
+async function reportPurchaseToMeta(orderId: string, payment: Entity | undefined, orderNotes: unknown) {
+  try {
+    if (!capiConfigured() || metaDone.has(orderId)) return;
+    const notes = (orderNotes ?? (await razorpay().orders.fetch(orderId)).notes) as Record<string, unknown> | undefined;
+    if (text(notes?.adConsent) !== "1") {
+      metaDone.add(orderId); // the buyer did not agree to Meta tracking: send nothing about them
+      return;
+    }
+    const productIds = productIdsFromNotes(notes);
+    if (productIds.length === 0 || typeof payment?.amount !== "number" || payment.amount <= 0) return;
+
+    const sent = await sendPurchaseToMeta({
+      orderId,
+      eventTime: typeof payment.created_at === "number" ? payment.created_at : Math.floor(Date.now() / 1000),
+      amountPaise: payment.amount,
+      productIds,
+      email: normalizeEmail(notes?.email) ?? normalizeEmail(payment.email) ?? undefined,
+      phone: normalizePhone(notes?.phone) ?? normalizePhone(payment.contact) ?? undefined,
+      fbp: text(notes?.fbp),
+      fbc: text(notes?.fbc),
+      clientIp: text(notes?.ip),
+      clientUserAgent: text(notes?.ua),
+      sourceUrl: `${site.url}/thank-you`,
+    });
+    if (sent) metaDone.add(orderId);
+  } catch (error) {
+    logRazorpayError("webhook-meta", error);
+  }
+}
 
 export async function POST(request: Request) {
   const rawBody = await request.text();
@@ -42,6 +91,10 @@ export async function POST(request: Request) {
   const orderEntity = event.payload?.order?.entity;
   const orderId = orderEntity?.id ?? payment?.order_id;
   if (!orderId) return ok();
+
+  // Independent of the email below: runs even if email is off, and never delays or fails this response.
+  if (event.event === "payment.captured") after(() => reportPurchaseToMeta(orderId, payment, orderEntity?.notes));
+
   if (handled.has(orderId)) return ok();
 
   if (!emailConfigured()) {

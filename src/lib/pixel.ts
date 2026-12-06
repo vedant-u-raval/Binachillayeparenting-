@@ -57,9 +57,8 @@ export function initPixel() {
  * Sends one standard event with its own eventID. Before the visitor has agreed, events wait in memory and
  * are only sent if they agree (initPixel). If they decline, nothing is ever sent.
  */
-export function track(event: PixelEvent, params: Params = {}) {
+export function track(event: PixelEvent, params: Params = {}, eventId: string = newEventId()) {
   if (!pixelEnabled || typeof window === "undefined") return;
-  const eventId = newEventId();
   if (window.fbq) window.fbq("track", event, params, { eventID: eventId });
   else pending.push({ event, params, eventId });
 }
@@ -74,19 +73,35 @@ export function viewContentParams(p: { id: string; name: string; price: number |
   };
 }
 
+/** True the first time a key is seen in this browser, false after. Falls back to sessionStorage, then to "first". */
+function firstTime(key: string) {
+  for (const store of [() => window.localStorage, () => window.sessionStorage]) {
+    try {
+      const s = store();
+      if (s.getItem(key)) return false;
+      s.setItem(key, "1");
+      return true;
+    } catch {}
+  }
+  return true;
+}
+
 /**
- * The one place a Purchase is sent: after the server has confirmed the payment. `value` is the amount Razorpay
- * actually charged, in rupees. Safe to call twice for the same order (Razorpay retries, double effects, the
- * "check again" button): the second call does nothing. Returns true only when it sent the event.
+ * The one place a Purchase is sent: the /thank-you page, from the server-verified download token. `value` is the
+ * amount Razorpay charged (the token's paise / 100), never a constant. The order id is the `eventID`, so the
+ * server-side (Conversions API) event for the same order is de-duplicated by Meta.
+ *
+ * Fires once per order id: the in-memory set stops React strict-mode's double effect, and the stored flag stops a
+ * refresh, a second tab or a revisit. Returns true only when it sent (or queued) the event.
  */
 export function trackPurchase({ orderId, value, contentIds }: { orderId: string; value: number; contentIds: string[] }) {
   if (firedPurchases.has(orderId)) return false;
   firedPurchases.add(orderId);
-  const key = `bcp-purchase-${orderId}`;
-  try {
-    if (window.sessionStorage.getItem(key)) return false;
-    window.sessionStorage.setItem(key, "1");
-  } catch {}
-  track("Purchase", { content_ids: contentIds, content_type: "product", value, currency: "INR" });
+  if (!firstTime(`bcp-purchase-${orderId}`)) return false;
+  track(
+    "Purchase",
+    { content_ids: contentIds, content_type: "product", value, currency: "INR", num_items: contentIds.length },
+    orderId,
+  );
   return true;
 }

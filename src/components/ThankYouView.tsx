@@ -8,6 +8,7 @@ import { BuyButton } from "./BuyButton";
 import { Container } from "./Container";
 import { PriceTag } from "./PriceTag";
 import { ProductCover } from "./ProductCover";
+import { PurchaseEvent } from "./PurchaseEvent";
 import ClickSpark from "./reactbits/ClickSpark";
 
 const quickStart: Record<string, { time: string; text: string }[]> = {
@@ -104,6 +105,9 @@ export function ThankYouView({ token, rawToken }: { token: DownloadToken; rawTok
           pe apni payment ID ke saath email kijiye, hum file bhej denge.
         </p>
       </div>
+      {token.kind === "purchase" && token.amount !== undefined && (
+        <PurchaseEvent orderId={token.orderId} amountPaise={token.amount} productIds={token.productIds} />
+      )}
     </Container>
   );
 }

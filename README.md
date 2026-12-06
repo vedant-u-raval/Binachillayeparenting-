@@ -23,6 +23,8 @@ Set these in `.env.local` for local work, and in Vercel (Project → Settings �
 | `NEXT_PUBLIC_SITE_URL` | No | Your live URL, no trailing slash. Used for canonical links, the sitemap, share images and emailed download links. |
 | `NEXT_PUBLIC_SUPPORT_EMAIL` | No | Shown across the site and used for every mailto link. |
 | `NEXT_PUBLIC_META_PIXEL_ID` | No | Numbers only. Leave empty and no pixel or consent bar is loaded. |
+| `META_CAPI_ACCESS_TOKEN` | No | Server only, never `NEXT_PUBLIC_`. Meta Conversions API token (see the Meta section). Empty means no server-side events. |
+| `META_CAPI_TEST_EVENT_CODE` | No | Only while testing: the code from Events Manager > Test events. Remove it afterwards. |
 | `NEXT_PUBLIC_WHATSAPP_NUMBER` | No | Country code + number, e.g. `919876543210`. Leave empty to hide WhatsApp. |
 | `NEXT_PUBLIC_RAZORPAY_KEY_ID` | No | Razorpay Key ID (`rzp_test_...` or `rzp_live_...`). Safe in the browser. |
 | `RAZORPAY_KEY_SECRET` | **Yes** | Razorpay Key Secret. Server only. |
@@ -116,7 +118,13 @@ Until a file exists, the thank-you page shows a "TODO: add private-files/…" bo
 
 ## Set the Meta Pixel
 
-Set `NEXT_PUBLIC_META_PIXEL_ID` in `.env.local` and Vercel, then redeploy. The pixel only loads after the visitor taps "Theek hai". Events (all through `src/lib/pixel.ts`): `PageView`, `ViewContent` on product pages, `InitiateCheckout` when the checkout dialog opens, and `Purchase` once per order, sent after the server confirms the payment (value is the amount Razorpay charged, in INR, never a constant). Every event carries a fresh `eventID` so a Conversions API call can be de-duplicated later. Meta domain verification is a meta tag in `src/app/layout.tsx`, rendered on the server and not behind the consent gate.
+Set `NEXT_PUBLIC_META_PIXEL_ID` in `.env.local` and Vercel, then redeploy. The pixel only loads after the visitor taps "Theek hai". Events (all through `src/lib/pixel.ts`): `PageView`, `ViewContent` on product pages, `InitiateCheckout` when the checkout dialog opens, and `Purchase`. Every event carries an `eventID`.
+
+**Purchase, browser:** sent from `/thank-you` only (`src/components/PurchaseEvent.tsx`), after the pixel has loaded and only for a server-verified `purchase` download token (a link re-sent by email never fires it). `value` is the token's amount in paise divided by 100, so a bundle order sends 149. `eventID` is the Razorpay order id. It fires once per order id (a refresh or a second tab does not repeat it). It is not sent from the pay button or dialog close.
+
+**Purchase, server (Conversions API):** the Razorpay webhook, on `payment.captured`, posts the same `Purchase` to Meta with the same `event_id` (the order id), the real amount, INR, and hashed email and phone (`src/lib/server/meta-capi*.ts`). Meta counts the browser and server events as one sale. It only sends for buyers who agreed to the Meta Pixel at checkout (that choice is stored in the Razorpay order notes), because the privacy page promises no Meta tracking without consent. Buyers who declined are not reported to Meta.
+
+To turn it on: Events Manager > your pixel > Settings > Conversions API > Generate access token. Put it in Vercel as `META_CAPI_ACCESS_TOKEN` (Production) and redeploy. To test without affecting reports, also set `META_CAPI_TEST_EVENT_CODE` and watch Events Manager > Test events; remove it when done. Meta domain verification is a meta tag in `src/app/layout.tsx`, rendered on the server and not behind the consent gate.
 
 ## Deploy to Vercel
 

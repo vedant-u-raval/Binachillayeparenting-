@@ -33,16 +33,9 @@ export async function POST(request: Request) {
     const productIds = productIdsFromNotes(order.notes);
     if (productIds.length === 0) return jsonError(400, "Payment verify nahi ho paaya.");
 
-    const amountPaise = Number(order.amount);
-    const token = createDownloadToken({ orderId, productIds, kind: "purchase", amount: amountPaise });
+    const token = createDownloadToken({ orderId, productIds, kind: "purchase", amount: Number(order.amount) });
     return Response.json(
-      {
-        redirect: `/thank-you?t=${encodeURIComponent(token)}`,
-        // What Razorpay actually charged (rupees) and what was bought. The browser reports these in the
-        // Purchase pixel, so the event value is never a constant.
-        amount: amountPaise / 100,
-        productIds,
-      },
+      { redirect: `/thank-you?t=${encodeURIComponent(token)}` },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {

@@ -30,7 +30,9 @@ export default function PrivacyPage() {
         <li>
           <strong>Ads measurement:</strong> Agar aap consent dete hain, to hum Meta Pixel use karte hain. Ye Meta
           (Facebook/Instagram) ko batata hai ki kisi ad ke baad page dekha gaya, checkout shuru hua ya purchase hua.
-          Isse hum samajhte hain ki kaun se ads kaam kar rahe hain.
+          Isse hum samajhte hain ki kaun se ads kaam kar rahe hain. Consent dene par purchase ke baad hum server se bhi
+          Meta ko wahi purchase event bhejte hain: order id, amount, product, aapka hashed (SHA-256) email aur phone,
+          browser ka Meta cookie id, IP address aur browser ki jaankari.
         </li>
       </ul>
 
@@ -43,7 +45,7 @@ export default function PrivacyPage() {
           <strong>Resend</strong> (download link emails, agar enabled ho).
         </li>
         <li>
-          <strong>Meta Platforms</strong> (Meta Pixel, sirf aapke consent ke baad).
+          <strong>Meta Platforms</strong> (Meta Pixel aur server se purchase event, sirf aapke consent ke baad).
         </li>
         <li>
           <strong>Hosting provider</strong> (website chalane ke liye, jaise server logs).
@@ -60,7 +62,8 @@ export default function PrivacyPage() {
 
       <h2>Aapki choice</h2>
       <p>
-        Consent bar mein “Nahi, shukriya” chuniye to Meta Pixel load nahi hoga. Choice badalni ho to browser ka site
+        Consent bar mein “Nahi, shukriya” chuniye to Meta Pixel load nahi hoga, aur aapki purchase ki jaankari Meta ko
+        server se bhi nahi bheji jaati. Choice badalni ho to browser ka site
         data clear kijiye, bar dobara dikhega. Apna data delete karwane ke liye{" "}
         <a href={`mailto:${site.supportEmail}`}>{site.supportEmail}</a> pe likhiye.
       </p>
