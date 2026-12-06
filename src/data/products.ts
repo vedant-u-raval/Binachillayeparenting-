@@ -71,7 +71,7 @@ export const products: Product[] = [
     languages: ["Hinglish", "English"],
     coverImage: "/images/cover-main.png",
     downloads: [
-      // TODO: put these PDFs in private-files/ with exactly these names.
+      // These files live in private-files/ and are only served through /api/download.
       { id: "main-hinglish", label: "Hinglish edition (PDF)", file: "homework-bina-ladai-hinglish.pdf" },
       { id: "main-english", label: "English edition (PDF)", file: "homework-without-fights-english.pdf" },
     ],
@@ -121,7 +121,7 @@ export const products: Product[] = [
     languages: ["English", "Hinglish"],
     coverImage: "/images/cover-printables.png",
     downloads: [
-      // TODO: put this PDF in private-files/ with exactly this name.
+      // This file lives in private-files/ and is only served through /api/download.
       { id: "printables", label: "Printable Pack (PDF)", file: "homework-printable-pack.pdf" },
     ],
     whoFor: [
