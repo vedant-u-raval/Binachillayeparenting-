@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Download } from "lucide-react";
-import { getProduct, getProductById, type Product } from "@/data/products";
+import { expandProductIds, getProduct, getProductById, type Product } from "@/data/products";
 import { hasPrivateFile } from "@/lib/server/private-files";
 import type { DownloadToken } from "@/lib/server/token";
 import { mailto, site } from "@/lib/site";
@@ -8,7 +8,6 @@ import { BuyButton } from "./BuyButton";
 import { Container } from "./Container";
 import { PriceTag } from "./PriceTag";
 import { ProductCover } from "./ProductCover";
-import { PurchaseEvent } from "./PurchaseEvent";
 import ClickSpark from "./reactbits/ClickSpark";
 
 const quickStart: Record<string, { time: string; text: string }[]> = {
@@ -28,13 +27,14 @@ const quickStart: Record<string, { time: string; text: string }[]> = {
 };
 
 export function ThankYouView({ token, rawToken }: { token: DownloadToken; rawToken: string }) {
-  const products = token.productIds.map((id) => getProductById(id)).filter((p): p is Product => Boolean(p));
+  // A bundle is shown as the products inside it, so buyers see each guide, its files and its quick start.
+  const ownedIds = expandProductIds(token.productIds);
+  const products = ownedIds.map((id) => getProductById(id)).filter((p): p is Product => Boolean(p));
   const upsell = products
     .filter((p) => p.type === "main" && p.pairsWith)
     .map((p) => getProduct(p.pairsWith!))
-    .find((p): p is Product => Boolean(p) && p!.status === "live" && !token.productIds.includes(p!.id));
+    .find((p): p is Product => Boolean(p) && p!.status === "live" && !ownedIds.includes(p!.id));
   const guides = products.filter((p) => quickStart[p.slug]);
-  const value = token.amount !== undefined ? token.amount / 100 : products.reduce((sum, p) => sum + (p.price ?? 0), 0);
 
   return (
     <Container className="py-14 sm:py-20">
@@ -104,9 +104,6 @@ export function ThankYouView({ token, rawToken }: { token: DownloadToken; rawTok
           pe apni payment ID ke saath email kijiye, hum file bhej denge.
         </p>
       </div>
-      {token.kind === "purchase" && (
-        <PurchaseEvent orderId={token.orderId} value={value} contentIds={token.productIds} />
-      )}
     </Container>
   );
 }

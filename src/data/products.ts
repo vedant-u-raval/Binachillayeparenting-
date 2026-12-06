@@ -4,7 +4,7 @@
  */
 
 export type ProductStatus = "live" | "coming-soon";
-export type ProductType = "main" | "add-on";
+export type ProductType = "main" | "add-on" | "bundle";
 
 export type Download = {
   /** Stable id used in download links. Never change it after launch. */
@@ -38,10 +38,15 @@ export type Product = {
   faqs: ProductFaq[];
   /** Slug shown in the "Frequently bought together" box. */
   pairsWith?: string;
-  /** Product id offered as an unchecked add-on checkbox in this product's checkout. */
-  orderBump?: string;
-  /** Checkbox text when this product is the add-on. The price is appended automatically. */
-  bumpLabel?: string;
+  /**
+   * Id of a bundle (see `bundles` below) offered next to this product in its checkout, as a choice between
+   * "just this" and "this plus the add-on". Nothing is pre-selected: the buyer starts on the single product.
+   */
+  bundle?: string;
+  /** Short label for this product in the checkout choice, e.g. "Sirf guide". The price is appended automatically. */
+  choiceLabel?: string;
+  /** Only on bundles: the product ids the bundle contains. */
+  bundleOf?: string[];
   /** Subject line for the "Notify me" mailto on coming-soon products. */
   notifySubject?: string;
 };
@@ -95,7 +100,8 @@ export const products: Product[] = [
       },
     ],
     pairsWith: "printable-pack",
-    orderBump: "printable-pack",
+    bundle: "guide-plus-pack",
+    choiceLabel: "Sirf guide",
   },
   {
     id: "printable-pack",
@@ -140,7 +146,6 @@ export const products: Product[] = [
       },
     ],
     pairsWith: "homework-bina-ladai",
-    bumpLabel: "Add the Printable Pack, 7 ready sheets",
   },
   {
     id: "full-edition",
@@ -175,13 +180,56 @@ export const products: Product[] = [
     notifySubject: "Notify me: Full Edition",
   },
 
-  // FUTURE BUNDLE: add a bundle product object here (type "main", status "live").
-  // Set its price only when you have decided it. Do not invent a discount.
+];
+
+const guide = products.find((p) => p.id === "main-mini")!;
+const printablePack = products.find((p) => p.id === "printable-pack")!;
+
+/**
+ * Bundles are sold only from the checkout dialog. They have no page of their own, so they are kept out of
+ * `products` and therefore out of the product lists, the sitemap and the static routes.
+ * The price here is the real price charged; the "bachat" shown in checkout is worked out from it.
+ */
+export const bundles: Product[] = [
+  {
+    id: "guide-plus-pack",
+    slug: "guide-plus-pack",
+    name: "Homework Bina Ladai: Mini Edition + Printable Pack",
+    tagline: "Guide aur uska Printable Pack, ek saath.",
+    description: `${guide.name} aur ${printablePack.name}, ek saath ek price mein.`,
+    price: 149,
+    status: "live",
+    type: "bundle",
+    includes: [...guide.includes, ...printablePack.includes],
+    format: "PDF",
+    pages: `${guide.pages}; ${printablePack.pages}`,
+    languages: guide.languages,
+    coverImage: guide.coverImage,
+    downloads: [...guide.downloads, ...printablePack.downloads],
+    whoFor: [],
+    faqs: [],
+    bundleOf: [guide.id, printablePack.id],
+    choiceLabel: "Guide + Printable Pack",
+  },
 ];
 
 export const getProduct = (slug: string) => products.find((p) => p.slug === slug);
 
-export const getProductById = (id: string) => products.find((p) => p.id === id);
+/** Looks up a single product or a bundle. Used by checkout, tokens, downloads and emails. */
+export const getProductById = (id: string) => products.find((p) => p.id === id) ?? bundles.find((p) => p.id === id);
+
+/** Replaces any bundle id with the products inside it, without duplicates. */
+export const expandProductIds = (ids: string[]) => [
+  ...new Set(ids.flatMap((id) => getProductById(id)?.bundleOf ?? [id])),
+];
+
+/** Rupees saved by buying the bundle instead of its parts. 0 if any part has no price. */
+export function bundleSavings(bundle: Product) {
+  if (bundle.price === null || !bundle.bundleOf) return 0;
+  const parts = bundle.bundleOf.map((id) => getProductById(id)?.price ?? null);
+  if (parts.some((price) => price === null)) return 0;
+  return Math.max(0, (parts as number[]).reduce((sum, price) => sum + price, 0) - bundle.price);
+}
 
 export const mainProduct = products.find((p) => p.slug === "homework-bina-ladai")!;
 

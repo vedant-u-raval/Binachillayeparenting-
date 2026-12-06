@@ -158,7 +158,7 @@ async function ProductDetail({ params }: Props) {
         </div>
       </Container>
       {live && <StickyBuyBar slug={product.slug} afterId="buy-box" />}
-      <PixelEvent event="ViewContent" slug={product.slug} />
+      <PixelEvent slug={product.slug} />
     </>
   );
 }

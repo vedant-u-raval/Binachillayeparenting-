@@ -9,6 +9,8 @@ import Razorpay from "razorpay";
 
 const root = process.cwd();
 const envPath = path.join(root, ".env.local");
+// Live mode is opt-in: `npm run test:razorpay -- --live`. It creates a real Rs 1 order in your live account.
+const LIVE = process.argv.includes("--live");
 
 let failures = 0;
 const pass = (label, extra = "") => console.log(`PASS  ${label}${extra ? ` (${extra})` : ""}`);
@@ -95,11 +97,18 @@ for (const name of [KEY_ID_NAME, SECRET_NAME]) {
 }
 
 // ---------- c. TEST key ----------
-section("c. Key id is a TEST key");
+section(LIVE ? "c. Key id is a LIVE key (--live mode)" : "c. Key id is a TEST key");
 const id = keyId.trim();
 let isTestKey = false;
-if (id.startsWith("rzp_live_")) {
-  fail("The key id starts with rzp_live_", `use TEST keys for now. Turn on Test Mode in the Razorpay Dashboard, generate a Test Key, and replace the value on ${where(KEY_ID_NAME)} (and the secret on ${where(SECRET_NAME)}).`);
+if (LIVE) {
+  if (id.startsWith("rzp_live_") && id.length > "rzp_live_".length + 5) {
+    isTestKey = true; // reused below as "key is allowed to call the API"
+    pass("The key id starts with rzp_live_ (live mode confirmed)");
+  } else {
+    fail(`--live was used but the key id does not start with rzp_live_`, `check ${where(KEY_ID_NAME)} holds the Live Key ID, or drop --live to test test keys.`);
+  }
+} else if (id.startsWith("rzp_live_")) {
+  fail("The key id starts with rzp_live_", `this script tests TEST keys by default. To test live keys on purpose, run: npm run test:razorpay -- --live (this creates a real Rs 1 order). Or replace the value on ${where(KEY_ID_NAME)} with a test key.`);
 } else if (id.startsWith("rzp_test_") && id.length > "rzp_test_".length + 5) {
   isTestKey = true;
   pass("The key id starts with rzp_test_");
@@ -121,18 +130,19 @@ if (sec === "") {
 }
 
 // ---------- Razorpay API: create a test order ----------
-section("Razorpay API: create a test order (9900 paise = Rs 99, INR)");
+const AMOUNT = LIVE ? 100 : 9900;
+section(LIVE ? "Razorpay API: create a LIVE order (100 paise = Rs 1, INR)" : "Razorpay API: create a test order (9900 paise = Rs 99, INR)");
 let apiOk = false;
 if (!present || !id || !sec) {
   fail("Skipped: key id or secret is missing", "fix check a first.");
 } else if (!isTestKey) {
-  fail("Skipped: not a test key", "fix check c first. This script only talks to Razorpay with TEST keys.");
+  fail("Skipped: key type does not match the mode", LIVE ? "fix check c first. Live mode needs a rzp_live_ key." : "fix check c first. This script only talks to Razorpay with TEST keys.");
 } else {
   try {
     const client = new Razorpay({ key_id: id, key_secret: sec });
-    const order = await client.orders.create({ amount: 9900, currency: "INR", receipt: `test_${Date.now()}` });
+    const order = await client.orders.create({ amount: AMOUNT, currency: "INR", receipt: `${LIVE ? "live" : "test"}_${Date.now()}` });
     apiOk = true;
-    pass("Razorpay accepted your keys and created a test order", `order id ${order.id}, status ${order.status}`);
+    pass(`Razorpay accepted your keys and created a ${LIVE ? "live" : "test"} order`, `order id ${order.id}, status ${order.status}`);
   } catch (error) {
     const status = error?.statusCode;
     const description = error?.error?.description;

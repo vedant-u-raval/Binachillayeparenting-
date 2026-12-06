@@ -33,6 +33,9 @@ export const metadata: Metadata = {
   metadataBase: new URL(site.url),
   applicationName: site.name,
   ...pageMetadata({ path: "/" }),
+  // Meta domain verification. Metadata is rendered on the server, so it is in the HTML Meta's crawler reads
+  // (it does not run JavaScript). Deliberately not behind the cookie-consent gate: it is not tracking.
+  other: { "facebook-domain-verification": "bo2nzx5thapy61piglohcausgqhc0b" },
 };
 
 export const viewport: Viewport = {

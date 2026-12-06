@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Container } from "@/components/Container";
+import { ProductsListEvent } from "@/components/PixelEvent";
 import { ProductGrid } from "@/components/ProductGrid";
 import { comingSoonProducts, liveProducts } from "@/data/products";
 import { pageMetadata } from "@/lib/metadata";
@@ -33,6 +34,7 @@ export default function ProductsPage() {
           <ProductGrid items={comingSoonProducts} />
         </section>
       )}
+      <ProductsListEvent />
     </Container>
   );
 }

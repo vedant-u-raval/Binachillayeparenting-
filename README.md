@@ -45,18 +45,18 @@ Everything about a product lives in `src/data/products.ts`: name, tagline, price
 
 - `price`: rupees as a number. `null` for coming-soon products.
 - `status`: `"live"` can be bought. `"coming-soon"` shows a Notify me form.
-- `orderBump`: the product id offered as an unchecked checkbox in this product's checkout (the Printable Pack on the main guide). The checkbox text comes from the add-on's `bumpLabel`.
+- `bundle`: the id of a bundle offered next to this product in its checkout, as a two-way choice ("Sirf guide ₹99" or "Guide + Printable Pack ₹149"). The single product is selected by default; the bundle is never pre-selected. Bundles live in the `bundles` list in `products.ts` (own SKU, own price, `bundleOf` lists what is inside). The "bachat" badge is worked out from the prices, so it is always true. Bundles have no page and don't appear in lists or the sitemap.
 - `downloads`: each file has a stable `id` (used in links, never change it after launch) and a `file` name inside `private-files/`.
 
 Other page copy is in `src/data/content.ts`.
 
 ## How a purchase works
 
-1. A buy button opens the checkout dialog (email and 10-digit mobile are required; the Printable Pack bump is unchecked by default). Opening it fires the Pixel `InitiateCheckout` event.
+1. A buy button opens the checkout dialog (email and 10-digit mobile are required; the buyer chooses between the single guide and the bundle, starting on the single guide). Opening it fires the Pixel `InitiateCheckout` event.
 2. The browser sends only product ids, email and phone to `POST /api/create-order`. The server looks up prices in `products.ts`, adds them up, and creates the Razorpay order. The browser never sends an amount.
 3. Razorpay Checkout opens. Closing it without paying shows "No payment was taken". A failed payment lets the buyer retry.
 4. On success the browser calls `POST /api/verify-payment`. The server checks Razorpay's signature (HMAC-SHA256, timing-safe), reads the products from the order, and returns a signed, 7-day link to `/thank-you`.
-5. `/thank-you` verifies the link on the server and shows download buttons only for what was paid for. The Pixel `Purchase` event fires once per order per browser session.
+5. The Pixel `Purchase` event is sent right here, with the amount the server confirmed (₹99 or ₹149), once per order. `/thank-you` verifies the link on the server and shows download buttons only for what was paid for.
 6. `GET /api/download` checks the link again and streams the PDF from `private-files/` as an attachment. Wrong or expired links never serve a file.
 7. Razorpay also calls `POST /api/razorpay-webhook` (`payment.captured`, `order.paid`). If Resend is configured, the buyer gets an email with their link, even if they closed the tab.
 8. `/get-my-downloads` lets a buyer enter the email they paid with. If a captured payment exists in the last 90 days, a fresh link is emailed. The page never reveals whether the email was found, and it never shows the link on screen. This needs Resend.
@@ -116,7 +116,7 @@ Until a file exists, the thank-you page shows a "TODO: add private-files/…" bo
 
 ## Set the Meta Pixel
 
-Set `NEXT_PUBLIC_META_PIXEL_ID` in `.env.local` and Vercel, then redeploy. The pixel only loads after the visitor taps "Theek hai". Events (all through `src/lib/pixel.ts`): `PageView`, `ViewContent` on product pages, `InitiateCheckout` when the checkout dialog opens, and `Purchase` once per order on `/thank-you` (with the amount Razorpay charged, in INR).
+Set `NEXT_PUBLIC_META_PIXEL_ID` in `.env.local` and Vercel, then redeploy. The pixel only loads after the visitor taps "Theek hai". Events (all through `src/lib/pixel.ts`): `PageView`, `ViewContent` on product pages, `InitiateCheckout` when the checkout dialog opens, and `Purchase` once per order, sent after the server confirms the payment (value is the amount Razorpay charged, in INR, never a constant). Every event carries a fresh `eventID` so a Conversions API call can be de-duplicated later. Meta domain verification is a meta tag in `src/app/layout.tsx`, rendered on the server and not behind the consent gate.
 
 ## Deploy to Vercel
 

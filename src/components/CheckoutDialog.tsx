@@ -2,10 +2,10 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { Loader2, Lock, X } from "lucide-react";
-import { formatPrice, getProduct, getProductById, type Product } from "@/data/products";
+import { bundleSavings, formatPrice, getProduct, getProductById } from "@/data/products";
 import { normalizeEmail, normalizePhone } from "@/lib/checkout";
 import { registerCheckout } from "@/lib/checkout-store";
-import { productParams, track } from "@/lib/pixel";
+import { track, trackPurchase } from "@/lib/pixel";
 import { site } from "@/lib/site";
 import { buttonStyles } from "./Button";
 
@@ -47,14 +47,57 @@ function showDialog(dialog: HTMLDialogElement | null) {
 
 type View = "form" | "verifying" | "verify-failed";
 type Notice = { tone: "info" | "error"; text: string } | null;
+type Choice = "solo" | "bundle";
+type VerifyReply = { redirect?: string; amount?: number; productIds?: string[] };
+
+/** Gives the Pixel a moment to send before the page navigates away. Only waits when a pixel is actually running. */
+const letPixelSend = () => (window.fbq ? new Promise<void>((resolve) => setTimeout(resolve, 300)) : Promise.resolve());
 
 const NETWORK_ERROR = "Internet connection check karke dobara try kijiye.";
+
+function ChoiceOption({
+  name,
+  checked,
+  onSelect,
+  label,
+  price,
+  badge,
+}: {
+  name: string;
+  checked: boolean;
+  onSelect: () => void;
+  label: string;
+  price: string;
+  badge?: string;
+}) {
+  return (
+    <label
+      className={`flex cursor-pointer items-center gap-3 rounded-2xl border-2 bg-white p-4 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-orange-deep ${
+        checked ? "border-orange-deep" : "border-ink/20 hover:border-ink/40"
+      }`}
+    >
+      <input
+        type="radio"
+        name={name}
+        checked={checked}
+        onChange={onSelect}
+        className="size-5 shrink-0 accent-orange-deep"
+      />
+      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="font-semibold">{label}</span>
+        {badge && <span className="rounded-full bg-orange px-2.5 py-0.5 text-sm font-bold text-navy">{badge}</span>}
+      </span>
+      <span className="font-display text-lg font-bold tabular-nums">{price}</span>
+    </label>
+  );
+}
 
 export function CheckoutDialog() {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const [slug, setSlug] = useState<string | null>(null);
-  const [bump, setBump] = useState(false);
+  // The buyer starts on the single product. The bundle is never pre-selected.
+  const [choice, setChoice] = useState<Choice>("solo");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [errors, setErrors] = useState<{ email?: string; phone?: string }>({});
@@ -65,12 +108,15 @@ export function CheckoutDialog() {
   const titleId = useId();
   const emailId = useId();
   const phoneId = useId();
+  const choiceName = useId();
 
   const product = slug ? getProduct(slug) : undefined;
-  const bumpProduct = product?.orderBump ? getProductById(product.orderBump) : undefined;
-  const offerBump = bumpProduct?.status === "live" && bumpProduct.price !== null;
-  const items = [product, offerBump && bump ? bumpProduct : undefined].filter((p): p is Product => Boolean(p));
-  const total = items.reduce((sum, p) => sum + (p.price ?? 0), 0);
+  const bundle = product?.bundle ? getProductById(product.bundle) : undefined;
+  const offerBundle = Boolean(product && product.price !== null && bundle?.status === "live" && bundle.price !== null);
+  // The one SKU being bought. Its price comes from products.ts; the server prices the order again from the SKU.
+  const selected = offerBundle && choice === "bundle" ? bundle : product;
+  const total = selected?.price ?? 0;
+  const savings = bundle ? bundleSavings(bundle) : 0;
 
   const show = () => showDialog(dialogRef.current);
 
@@ -79,14 +125,25 @@ export function CheckoutDialog() {
       registerCheckout((nextSlug) => {
         const next = getProduct(nextSlug);
         if (!next || next.status !== "live") return;
+        // Opening an already-open dialog (a second tap) is not a new checkout.
+        const wasOpen = dialogRef.current?.open ?? false;
         setSlug(nextSlug);
-        setBump(false);
+        setChoice("solo");
         setErrors({});
         setNotice(null);
         setView("form");
         showDialog(dialogRef.current);
         requestAnimationFrame(() => emailRef.current?.focus());
-        track("InitiateCheckout", { ...productParams(next), num_items: 1 });
+        // The dialog always opens on the single product, so that is what is being checked out right now.
+        if (!wasOpen) {
+          track("InitiateCheckout", {
+            content_ids: [next.id],
+            content_type: "product",
+            num_items: 1,
+            value: next.price ?? 0,
+            currency: "INR",
+          });
+        }
         loadRazorpay().catch(() => {});
       }),
     [],
@@ -102,8 +159,18 @@ export function CheckoutDialog() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(response),
       });
-      const data = (await res.json().catch(() => null)) as { redirect?: string } | null;
+      const data = (await res.json().catch(() => null)) as VerifyReply | null;
       if (res.ok && data?.redirect?.startsWith("/thank-you?")) {
+        // Payment is now confirmed by the server. This is the only place a Purchase is sent, with the amount
+        // Razorpay actually charged. trackPurchase ignores a repeat for the same order.
+        if (typeof data.amount === "number" && Array.isArray(data.productIds)) {
+          const sent = trackPurchase({
+            orderId: response.razorpay_order_id,
+            value: data.amount,
+            contentIds: data.productIds,
+          });
+          if (sent) await letPixelSend();
+        }
         window.location.assign(data.redirect);
         return;
       }
@@ -113,7 +180,7 @@ export function CheckoutDialog() {
 
   const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!product || busy) return;
+    if (!product || !selected || busy) return;
 
     const cleanEmail = normalizeEmail(email);
     const cleanPhone = normalizePhone(phone);
@@ -130,7 +197,8 @@ export function CheckoutDialog() {
       const res = await fetch("/api/create-order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productIds: items.map((p) => p.id), email: cleanEmail, phone: cleanPhone }),
+        // Only the SKU is sent. The server looks up the price itself, so the amount can't be changed in the browser.
+        body: JSON.stringify({ productIds: [selected.id], email: cleanEmail, phone: cleanPhone }),
       });
       const order = (await res.json().catch(() => null)) as
         | { orderId: string; amount: number; currency: string; keyId: string; error?: string }
@@ -155,7 +223,7 @@ export function CheckoutDialog() {
         currency: order.currency,
         order_id: order.orderId,
         name: site.name,
-        description: items.map((p) => p.name).join(" + "),
+        description: selected.name,
         prefill: { email: cleanEmail, contact: `+91${cleanPhone}` },
         theme: { color: "#0B1B3A" },
         handler: (response: RazorpayResponse) => verify(response),
@@ -214,10 +282,31 @@ export function CheckoutDialog() {
               </button>
             </div>
 
-            <div className="mt-4 flex items-baseline justify-between gap-4 border-b border-ink/15 pb-4">
-              <span className="font-semibold">{product.name}</span>
-              <span className="font-display font-bold tabular-nums">{formatPrice(product.price)}</span>
-            </div>
+            {offerBundle && bundle ? (
+              <fieldset className="mt-4 grid gap-3 border-b border-ink/15 pb-5">
+                <legend className="mb-3 font-semibold">{product.name}</legend>
+                <ChoiceOption
+                  name={choiceName}
+                  checked={choice === "solo"}
+                  onSelect={() => setChoice("solo")}
+                  label={product.choiceLabel ?? product.name}
+                  price={formatPrice(product.price)}
+                />
+                <ChoiceOption
+                  name={choiceName}
+                  checked={choice === "bundle"}
+                  onSelect={() => setChoice("bundle")}
+                  label={bundle.choiceLabel ?? bundle.name}
+                  price={formatPrice(bundle.price)}
+                  badge={savings > 0 ? `${formatPrice(savings)} bachat` : undefined}
+                />
+              </fieldset>
+            ) : (
+              <div className="mt-4 flex items-baseline justify-between gap-4 border-b border-ink/15 pb-4">
+                <span className="font-semibold">{product.name}</span>
+                <span className="font-display font-bold tabular-nums">{formatPrice(product.price)}</span>
+              </div>
+            )}
 
             <form onSubmit={onSubmit} noValidate className="mt-5 grid gap-4">
               <div>
@@ -274,20 +363,6 @@ export function CheckoutDialog() {
                   </p>
                 )}
               </div>
-
-              {offerBump && bumpProduct && (
-                <label className="flex cursor-pointer items-start gap-3 rounded-2xl border-2 border-dashed border-orange-deep/60 bg-white p-4">
-                  <input
-                    type="checkbox"
-                    checked={bump}
-                    onChange={(e) => setBump(e.target.checked)}
-                    className="mt-1 size-5 shrink-0"
-                  />
-                  <span className="font-semibold">
-                    {bumpProduct.bumpLabel ?? `Add the ${bumpProduct.name}`}, {formatPrice(bumpProduct.price)}
-                  </span>
-                </label>
-              )}
 
               <div className="flex items-baseline justify-between gap-4 border-t border-ink/15 pt-4">
                 <span className="font-semibold">Total</span>

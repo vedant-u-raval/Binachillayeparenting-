@@ -12,7 +12,7 @@ export type DownloadToken = {
   productIds: string[];
   /** Unix seconds. */
   expiresAt: number;
-  /** "purchase" links come straight from checkout and fire the Purchase pixel once. Emailed links never do. */
+  /** "purchase" links come straight from checkout. "email" links are re-issued later (emailed or /get-my-downloads). */
   kind: TokenKind;
   /** Amount paid in paise, only on purchase links. */
   amount?: number;
