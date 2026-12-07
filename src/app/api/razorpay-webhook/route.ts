@@ -39,6 +39,10 @@ async function reportPurchaseToMeta(orderId: string, payment: Entity | undefined
   try {
     if (!capiConfigured() || metaDone.has(orderId)) return;
     const notes = (orderNotes ?? (await razorpay().orders.fetch(orderId)).notes) as Record<string, unknown> | undefined;
+    if (text(notes?.metaSent) === "1") {
+      metaDone.add(orderId); // an earlier delivery (maybe on another instance) already got Meta's confirmation
+      return;
+    }
     if (text(notes?.adConsent) !== "1") {
       metaDone.add(orderId); // the buyer did not agree to Meta tracking: send nothing about them
       return;
@@ -59,7 +63,14 @@ async function reportPurchaseToMeta(orderId: string, payment: Entity | undefined
       clientUserAgent: text(notes?.ua),
       sourceUrl: `${site.url}/thank-you`,
     });
-    if (sent) metaDone.add(orderId);
+    if (!sent) return; // already logged loudly by the sender; not marked, so a Razorpay retry can try again
+    metaDone.add(orderId);
+    try {
+      // Durable "already sent" flag, shared by every instance. If this write fails, Meta still de-duplicates on event_id.
+      await razorpay().orders.edit(orderId, { notes: { ...(notes as Record<string, string>), metaSent: "1" } });
+    } catch (error) {
+      logRazorpayError("webhook-meta-flag", error);
+    }
   } catch (error) {
     logRazorpayError("webhook-meta", error);
   }
