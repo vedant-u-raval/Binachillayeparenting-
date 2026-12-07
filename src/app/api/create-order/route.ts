@@ -29,8 +29,8 @@ export async function POST(request: Request) {
   const amount = products.reduce((sum, p) => sum + Math.round(p.price! * 100), 0);
   const productIds = products.map((p) => p.id);
 
-  // Only a buyer who agreed to the Meta Pixel can later be reported to Meta's Conversions API. If they didn't,
-  // the order records "0" and nothing about them is ever sent to Meta. The ids are cleaned before they are stored.
+  // A buyer who switched ads measurement off on /privacy is never reported to Meta's Conversions API: the order
+  // records "0" and nothing about them is sent. Otherwise the pixel ids are cleaned and stored for the webhook.
   const adConsent = body.adConsent === true;
   const tracking: Record<string, string> = { adConsent: adConsent ? "1" : "0" };
   if (adConsent) {

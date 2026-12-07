@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AdsMeasurementToggle } from "@/components/AdsMeasurementToggle";
 import { PolicyPage } from "@/components/PolicyPage";
 import { pageMetadata } from "@/lib/metadata";
 import { site } from "@/lib/site";
@@ -11,7 +12,7 @@ export const metadata: Metadata = pageMetadata({
 
 export default function PrivacyPage() {
   return (
-    <PolicyPage title="Privacy policy" intro="Hum kam se kam data lete hain, aur use kabhi bechte nahi.">
+    <PolicyPage title="Privacy policy" updated="7 December 2026" intro="Hum kam se kam data lete hain, aur use kabhi bechte nahi.">
       <h2>Hum kya collect karte hain</h2>
       <ul>
         <li>
@@ -28,11 +29,12 @@ export default function PrivacyPage() {
           address aur message rakhte hain taaki jawab de sakein.
         </li>
         <li>
-          <strong>Ads measurement:</strong> Agar aap consent dete hain, to hum Meta Pixel use karte hain. Ye Meta
-          (Facebook/Instagram) ko batata hai ki kisi ad ke baad page dekha gaya, checkout shuru hua ya purchase hua.
-          Isse hum samajhte hain ki kaun se ads kaam kar rahe hain. Consent dene par purchase ke baad hum server se bhi
-          Meta ko wahi purchase event bhejte hain: order id, amount, product, aapka hashed (SHA-256) email aur phone,
-          browser ka Meta cookie id, IP address aur browser ki jaankari.
+          <strong>Ads measurement:</strong> Hum Meta Pixel use karte hain, jab tak aap ise neeche “Aapki choice” mein
+          band na kar dein. Ye Meta (Facebook/Instagram) ko batata hai ki kisi ad ke baad page dekha gaya, checkout shuru
+          hua ya purchase hua. Isse hum samajhte hain ki kaun se ads kaam kar rahe hain. Purchase ke baad hum server se
+          bhi Meta ko wahi purchase event bhejte hain: order id, amount, product, aapka hashed (SHA-256) email aur
+          phone, browser ka Meta cookie id, IP address aur browser ki jaankari. Agar aapne ads measurement band kiya
+          hai, to ye server event bhi nahi bheja jaata.
         </li>
       </ul>
 
@@ -45,7 +47,7 @@ export default function PrivacyPage() {
           <strong>Resend</strong> (download link emails, agar enabled ho).
         </li>
         <li>
-          <strong>Meta Platforms</strong> (Meta Pixel aur server se purchase event, sirf aapke consent ke baad).
+          <strong>Meta Platforms</strong> (Meta Pixel aur server se purchase event, jab tak aap ads measurement band na karein).
         </li>
         <li>
           <strong>Hosting provider</strong> (website chalane ke liye, jaise server logs).
@@ -56,16 +58,19 @@ export default function PrivacyPage() {
       <h2>Hum kya nahi karte</h2>
       <ul>
         <li>Aapka data kisi ko bechte nahi.</li>
-        <li>Bina consent ke tracking pixel load nahi karte.</li>
+        <li>Meta Pixel ke alawa koi aur ads ya analytics tracker use nahi karte.</li>
         <li>Website pe koi login ya account nahi hai.</li>
       </ul>
 
       <h2>Aapki choice</h2>
       <p>
-        Consent bar mein “Nahi, shukriya” chuniye to Meta Pixel load nahi hoga, aur aapki purchase ki jaankari Meta ko
-        server se bhi nahi bheji jaati. Choice badalni ho to browser ka site
-        data clear kijiye, bar dobara dikhega. Apna data delete karwane ke liye{" "}
-        <a href={`mailto:${site.supportEmail}`}>{site.supportEmail}</a> pe likhiye.
+        Ads measurement shuru se on rehta hai. Ise band karne ke liye neeche ka switch off kijiye: uske baad is
+        browser se Meta ko koi event nahi jaata, aur aapki purchase ki jaankari server se bhi Meta ko nahi bheji jaati.
+        Ye choice sirf is browser mein save hoti hai. Kabhi bhi wapas on kar sakte hain.
+      </p>
+      <AdsMeasurementToggle />
+      <p>
+        Apna data delete karwane ke liye <a href={`mailto:${site.supportEmail}`}>{site.supportEmail}</a> pe likhiye.
       </p>
     </PolicyPage>
   );

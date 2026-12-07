@@ -4,16 +4,33 @@ import Link from "next/link";
 import Script from "next/script";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { getConsent, getServerConsent, setConsent, subscribeConsent } from "@/lib/consent";
-import { initPixel, pixelEnabled, track } from "@/lib/pixel";
+import {
+  dismissNotice,
+  getConsent,
+  getNoticeVisible,
+  getServerConsent,
+  subscribeConsent,
+} from "@/lib/consent";
+import { initPixel, pixelEnabled, setPixelAllowed, track } from "@/lib/pixel";
 
+/**
+ * Loads the Meta Pixel on every page unless the visitor opted out (localStorage "bcp-tracking-consent" is exactly
+ * "denied"). No key means on. The opt-out switch lives on /privacy and takes effect immediately, no reload.
+ */
 export function PixelScripts() {
   const consent = useSyncExternalStore(subscribeConsent, getConsent, getServerConsent);
+  const noticeVisible = useSyncExternalStore(subscribeConsent, getNoticeVisible, () => false);
   const pathname = usePathname();
   const lastPath = useRef<string | null>(null);
+  const wasOn = useRef<boolean | null>(null);
 
   useEffect(() => {
-    if (consent === "granted") initPixel();
+    if (consent === "unknown") return; // server render, before hydration
+    const on = consent === "granted";
+    if (on) initPixel();
+    // Only talk to Meta's script when the state really changed (not on first load), so a normal visit is untouched.
+    if (wasOn.current !== null && wasOn.current !== on) setPixelAllowed(on);
+    wasOn.current = on;
   }, [consent]);
 
   useEffect(() => {
@@ -29,38 +46,33 @@ export function PixelScripts() {
       {consent === "granted" && (
         <Script id="meta-pixel" src="https://connect.facebook.net/en_US/fbevents.js" strategy="afterInteractive" />
       )}
-      {consent === "undecided" && <ConsentBar />}
+      {noticeVisible && <Notice />}
     </>
   );
 }
 
-function ConsentBar() {
+/** First visit only. It informs, it does not ask: closing it changes nothing about tracking. */
+function Notice() {
   return (
     <div
       role="region"
-      aria-label="Tracking consent"
-      className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-xl rounded-2xl border border-navy-line bg-navy-raised p-4 shadow-[0_18px_40px_-16px_rgba(0,0,0,0.6)] sm:inset-x-6"
+      aria-label="Ads measurement notice"
+      className="fixed bottom-3 left-3 z-40 max-w-[20rem] rounded-xl border border-navy-line bg-navy-raised py-3 pl-4 pr-2 shadow-[0_12px_28px_-14px_rgba(0,0,0,0.6)] sm:bottom-4 sm:left-4"
     >
-      <p className="text-[0.95rem] text-mist">
-        Hum ads ko behtar samajhne ke liye Meta Pixel use karte hain. Aapka data becha nahi jaata.{" "}
-        <Link href="/privacy" className="text-cream underline">
-          Privacy
-        </Link>
-      </p>
-      <div className="mt-3 flex gap-2">
+      <div className="flex items-start gap-1">
+        <p className="text-[0.85rem] leading-snug text-mist">
+          Hum apne ads samajhne ke liye Meta Pixel use karte hain.{" "}
+          <Link href="/privacy" className="text-cream underline">
+            Details aur opt-out: Privacy
+          </Link>
+        </p>
         <button
           type="button"
-          onClick={() => setConsent("granted")}
-          className="min-h-11 flex-1 rounded-full bg-orange px-4 font-semibold text-navy transition-colors hover:bg-orange-deep"
+          onClick={dismissNotice}
+          aria-label="Notice band karein"
+          className="-mt-1 grid size-11 shrink-0 place-items-center rounded-full text-lg text-mist transition-colors hover:text-cream"
         >
-          Theek hai
-        </button>
-        <button
-          type="button"
-          onClick={() => setConsent("denied")}
-          className="min-h-11 flex-1 rounded-full border border-mist/40 px-4 font-semibold text-cream transition-colors hover:border-cream"
-        >
-          Nahi, shukriya
+          <span aria-hidden="true">×</span>
         </button>
       </div>
     </div>

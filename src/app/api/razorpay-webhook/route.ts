@@ -31,7 +31,7 @@ const ok = () => Response.json({ ok: true });
 const text = (value: unknown) => (typeof value === "string" && value.length > 0 ? value : undefined);
 
 /**
- * Sends the Purchase to Meta's Conversions API for a captured payment, but only if the buyer agreed to the Meta
+ * Sends the Purchase to Meta's Conversions API for a captured payment, but only if the buyer had not switched off the Meta
  * Pixel at checkout (the order notes carry that choice). Same event_name and event_id (the order id) as the
  * browser pixel, so Meta counts the sale once. Runs after the webhook has already answered, and never throws.
  */
@@ -44,7 +44,7 @@ async function reportPurchaseToMeta(orderId: string, payment: Entity | undefined
       return;
     }
     if (text(notes?.adConsent) !== "1") {
-      metaDone.add(orderId); // the buyer did not agree to Meta tracking: send nothing about them
+      metaDone.add(orderId); // the buyer switched ads measurement off: send nothing about them
       return;
     }
     const productIds = productIdsFromNotes(notes);

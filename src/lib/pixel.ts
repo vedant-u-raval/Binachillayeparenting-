@@ -1,3 +1,5 @@
+import { trackingAllowed } from "./consent";
+
 type Fbq = ((...args: unknown[]) => void) & {
   callMethod?: (...args: unknown[]) => void;
   queue: unknown[];
@@ -31,9 +33,9 @@ export function newEventId() {
   return `${hex(8)}-${hex(4)}-4${hex(3)}-${(8 + Math.floor(Math.random() * 4)).toString(16)}${hex(3)}-${hex(12)}`;
 }
 
-/** Creates the fbq queue stub and initialises the pixel. Call only after consent. */
+/** Creates the fbq queue stub and initialises the pixel. Call only while tracking is not opted out. */
 export function initPixel() {
-  if (!pixelEnabled || typeof window === "undefined" || window.fbq) return;
+  if (!pixelEnabled || typeof window === "undefined" || window.fbq || !trackingAllowed()) return;
   const fbq = function (...args: unknown[]) {
     if (fbq.callMethod) fbq.callMethod(...args);
     else fbq.queue.push(args);
@@ -54,11 +56,22 @@ export function initPixel() {
 }
 
 /**
- * Sends one standard event with its own eventID. Before the visitor has agreed, events wait in memory and
- * are only sent if they agree (initPixel). If they decline, nothing is ever sent.
+ * Called when the visitor flips "Ads measurement" on the privacy page, so it works without a reload. Our own
+ * track() calls stop on their own (they check the live state); this also tells Meta's script to stop (revoke) or
+ * resume (grant), and drops anything still waiting to be sent.
+ */
+export function setPixelAllowed(allowed: boolean) {
+  if (typeof window === "undefined") return;
+  if (!allowed) pending.length = 0;
+  window.fbq?.("consent", allowed ? "grant" : "revoke");
+}
+
+/**
+ * Sends one standard event with its own eventID. Does nothing at all if the visitor opted out. Before the pixel
+ * script is up, events wait in memory and are flushed by initPixel.
  */
 export function track(event: PixelEvent, params: Params = {}, eventId: string = newEventId()) {
-  if (!pixelEnabled || typeof window === "undefined") return;
+  if (!pixelEnabled || typeof window === "undefined" || !trackingAllowed()) return;
   if (window.fbq) window.fbq("track", event, params, { eventID: eventId });
   else pending.push({ event, params, eventId });
 }
@@ -95,6 +108,7 @@ function firstTime(key: string) {
  * refresh, a second tab or a revisit. Returns true only when it sent (or queued) the event.
  */
 export function trackPurchase({ orderId, value, contentIds }: { orderId: string; value: number; contentIds: string[] }) {
+  if (!trackingAllowed()) return false; // opted out: do not even spend the once-per-order flag
   if (firedPurchases.has(orderId)) return false;
   firedPurchases.add(orderId);
   if (!firstTime(`bcp-purchase-${orderId}`)) return false;

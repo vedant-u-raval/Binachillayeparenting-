@@ -2,7 +2,7 @@ import "server-only";
 import { buildPurchaseEvent, type PurchaseInput } from "./meta-capi-event";
 
 const DEFAULT_BASE = "https://graph.facebook.com";
-const DEFAULT_VERSION = "v21.0";
+const DEFAULT_VERSION = "v23.0";
 
 const accessToken = () => process.env.META_CAPI_ACCESS_TOKEN?.trim() ?? "";
 const pixelId = () => process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim() ?? "";

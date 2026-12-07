@@ -56,8 +56,9 @@ function cookie(name: string) {
 }
 
 /**
- * What the server may use to send this order to Meta's Conversions API. Only ever sent if the visitor agreed to
- * the Meta Pixel; otherwise the server is told "no" and sends nothing about the buyer to Meta.
+ * What the server may use to send this order to Meta's Conversions API: the _fbp/_fbc cookies the pixel set. Ads
+ * measurement is on unless the visitor switched it off on /privacy; if they did, the server is told "no" and
+ * sends nothing about the buyer to Meta.
  */
 function adTracking() {
   if (getConsent() !== "granted") return { adConsent: false };
